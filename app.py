@@ -78,12 +78,23 @@ input,select,textarea,button{width:100%;box-sizing:border-box;margin:7px 0;paddi
 button{background:#8d1f63;color:#fff;border:0;cursor:pointer}
 a:focus-visible,button:focus-visible{outline:3px solid #ffb347}
 footer{text-align:center;border-top:1px dashed #c98aad;margin-top:30px}
+.bar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;justify-content:center;gap:2px 6px;padding:8px;background:#160b35}
+.bar a{color:#fff;text-decoration:none;padding:4px 12px;border-radius:20px}
+.bar a:hover{background:#ffb347;color:#2a1533}
+.bar form{display:flex;gap:6px;order:9;flex-basis:100%;max-width:420px}
+.bar input{margin:0;padding:4px 12px}
+.bar button{width:auto;margin:0;padding:4px 14px;background:#ffb347;color:#2a1533}
 </style>
+<div class="bar">
+<a href="/">Home</a>
+<a href="/write">Write</a>
+<form action="/search" role="search"><input type="search" name="q" placeholder="Search writer or title" maxlength="60" value="{{request.args.get('q','')}}" required><button>Search</button></form>
+{% if session.user %}<a href="/account">My account</a><a href="/logout">Log out</a>
+{% else %}<a href="/login">Log in</a><a href="/signup">Create account</a>{% endif %}
+</div>
 <header><a href="/">काव्यशाला</a><p>Kavyashala: where your words find readers</p>
 <svg viewBox="0 0 600 50" preserveAspectRatio="none" aria-hidden="true"><path fill="#fff7ec" d="M0 30Q150 0 300 28T600 20V50H0Z"/></svg></header>
 <div class="wrap">
-<nav>{% if session.user %}<a href="/account">My account ({{session.user}})</a> <a href="/logout">Log out</a>
-{% else %}<a href="/login">Log in</a> <a href="/signup">Create account</a>{% endif %}</nav>
 <a class="write" href="/write">Write something</a>
 """
 
@@ -150,12 +161,31 @@ ACCOUNT = TOP + """
 {% else %}<p>You haven't written anything yet.</p>{% endfor %}
 """
 
+SEARCH = TOP + """
+<h2>Writers</h2>
+<nav>{% for w in writers %}<a href="{{url_for('writer', name=w.writer)}}">{{w.writer}} ({{w.n}})</a>
+{% else %}<p>No writer found.</p>{% endfor %}</nav>
+<h2>Writings</h2>
+{% for p in posts %}<article class="{{p.category}}"><h2><a href="/post/{{p.id}}">{{p.title}}</a></h2>
+<p>by <a href="{{url_for('writer', name=p.writer)}}">{{p.writer}}</a> <small>{{p.category}} {{p.sub}}</small></p></article>
+{% else %}<p>No writing found with that title.</p>{% endfor %}
+"""
+
+WRITER = TOP + """
+<h2>{{name}}</h2>
+{% for p in posts %}<article class="{{p.category}}"><h2><a href="/post/{{p.id}}">{{p.title}}</a></h2>
+<div class="excerpt">{{p.body}}</div>
+<p><small>{{p.category}} {{p.sub}}</small> &#9829; {{p.likes}}</p></article>
+{% else %}<p>No writings by this writer.</p>{% endfor %}
+"""
+
 FOOT = """
 <footer><p>Created by Ishan Srivastava<br>
 Gmail: <a href="mailto:iamishan2207@gmail.com">iamishan2207@gmail.com</a></p></footer></div>
 """
 HOME, WRITE, POST = HOME + FOOT, WRITE + FOOT, POST + FOOT
 AUTH, ACCOUNT = AUTH + FOOT, ACCOUNT + FOOT
+SEARCH, WRITER = SEARCH + FOOT, WRITER + FOOT
 
 COUNT = "(SELECT COUNT(*) FROM likes WHERE post_id=posts.id) AS likes"
 
@@ -195,6 +225,23 @@ def login():
 def logout():
     session.clear()
     return redirect(url_for("home"))
+
+@app.route("/search")
+def search():
+    q = request.args.get("q", "").strip()
+    if not q:
+        return redirect(url_for("home"))
+    writers = query("""SELECT writer, COUNT(*) AS n FROM posts WHERE instr(lower(writer), lower(?))
+        GROUP BY lower(writer) ORDER BY writer""", (q,))
+    posts = query("SELECT * FROM posts WHERE instr(lower(title), lower(?)) ORDER BY id DESC", (q,))
+    return render_template_string(SEARCH, writers=writers, posts=posts)
+
+@app.route("/writer")
+def writer():
+    name = request.args.get("name", "")
+    posts = query("""SELECT *, (SELECT COUNT(*) FROM likes WHERE post_id=posts.id) AS likes
+        FROM posts WHERE lower(writer)=lower(?) ORDER BY id DESC""", (name,))
+    return render_template_string(WRITER, name=name, posts=posts)
 
 @app.route("/account")
 def account():
